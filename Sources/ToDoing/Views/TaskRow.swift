@@ -11,8 +11,10 @@ struct TaskRow: View {
     @State private var draft = ""
     @FocusState private var fieldFocused: Bool
 
+    private let nudge = Animation.spring(response: 0.35, dampingFraction: 0.7)
+
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button { store.toggleTask(task.id, in: groupID) } label: {
                 Image(systemName: task.isDone ? "checkmark.square.fill" : "square")
                     .font(.system(size: 14))
@@ -41,8 +43,10 @@ struct TaskRow: View {
                     }
             }
 
-            IconButton(systemName: "xmark", help: "Delete task") {
-                store.deleteTask(task.id, in: groupID)
+            pinButton
+
+            IconButton(systemName: "xmark", help: "Delete task", size: 9, box: CGSize(width: 16, height: 16)) {
+                withAnimation(nudge) { store.deleteTask(task.id, in: groupID) }
             }
             .foregroundStyle(.secondary)
             .opacity(hovering ? 1 : 0)
@@ -51,5 +55,20 @@ struct TaskRow: View {
         .padding(.horizontal, 4)
         .background(Color.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .onHover { hovering = $0 }
+    }
+
+    /// A pinned task keeps a quiet filled pin at rest, so you can see what's pinned; hovering offers the
+    /// opposite action — pin an ordinary task, unpin a pinned one.
+    private var pinButton: some View {
+        IconButton(
+            systemName: hovering ? (task.isPinned ? "pin.slash" : "pin") : "pin.fill",
+            help: task.isPinned ? "Unpin task" : "Pin task",
+            size: 10,
+            box: CGSize(width: 18, height: 16)
+        ) {
+            withAnimation(nudge) { store.togglePinned(task.id, in: groupID) }
+        }
+        .foregroundStyle(task.isPinned ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+        .opacity(hovering || task.isPinned ? 1 : 0)
     }
 }

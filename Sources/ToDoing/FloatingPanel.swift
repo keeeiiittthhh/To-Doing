@@ -57,7 +57,7 @@ final class FloatingPanel: NSPanel {
 
         let host = NSHostingView(rootView: content(self))
         host.sizingOptions = [] // the panel sizes itself from setContentHeight
-        contentView = host
+        contentView = PanelContentView(host: host, fromBottom: !corner.isTop)
         spring.window = self
 
         NotificationCenter.default.addObserver(self, selector: #selector(pin), name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -98,6 +98,7 @@ final class FloatingPanel: NSPanel {
 
     /// Puts the panel in its corner. Top corners keep the top edge fixed as it grows; bottom corners the bottom edge.
     @objc func pin() {
+        (contentView as? PanelContentView)?.fromBottom = !corner.isTop
         let target = origin(for: corner, on: screen ?? NSScreen.screens.first)
         if spring.isRunning {
             setFrame(NSRect(origin: frame.origin, size: windowSize), display: true)
@@ -162,6 +163,52 @@ final class FloatingPanel: NSPanel {
         spring.use(.snap)
         spring.velocity = CGVector(dx: velocity.dx * 0.6, dy: velocity.dy * 0.6)
         spring.animate(to: origin(for: corner, on: target))
+    }
+}
+
+/// Holds the panel's SwiftUI content in a frame tall enough for anything it can grow into, hung from the
+/// window's top edge — or stood on its bottom edge, in a bottom corner.
+///
+/// The content is laid out in that frame rather than in the window's, because a hosting view centres content
+/// that doesn't fit: the window grows only once SwiftUI has measured the taller content, so for the frame or
+/// two in between, everything would be shoved up by half the overflow — and whatever is mid-animation then
+/// springs from there instead of from where it sits. Flipping the view for top corners puts the anchored edge
+/// at y = 0 either way, so the content's frame never changes when the window resizes.
+final class PanelContentView: NSView {
+    /// Taller than the panel can usefully get on any screen; the window shows as much of it as it needs.
+    private static let span: CGFloat = 2000
+
+    private let host: NSView
+
+    var fromBottom: Bool {
+        didSet {
+            guard fromBottom != oldValue else { return }
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    override var isFlipped: Bool { !fromBottom }
+
+    init(host: NSView, fromBottom: Bool) {
+        self.host = host
+        self.fromBottom = fromBottom
+        super.init(frame: .zero)
+        autoresizesSubviews = false // the host keeps its own size; see above
+        addSubview(host)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not loaded from a nib") }
+
+    override func layout() {
+        super.layout()
+        host.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Self.span)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsLayout = true
     }
 }
 

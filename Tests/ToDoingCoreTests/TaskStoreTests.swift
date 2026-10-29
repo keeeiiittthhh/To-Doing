@@ -51,6 +51,38 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(store.groups.count, 1, "always keeps one group")
     }
 
+    func testPinning() {
+        let store = TaskStore(fileURL: url)
+        let general = store.groups[0].id
+        let work = store.addGroup("Work")!
+        store.addTask("Buy milk", to: general)
+        store.addTask("Ship it", to: work, pinned: true)
+        let milk = store.groups[0].tasks[0].id
+
+        XCTAssertEqual(store.pinnedTasks.map(\.task.title), ["Ship it"])
+
+        store.togglePinned(milk, in: general)
+        XCTAssertEqual(store.pinnedTasks.map(\.task.title), ["Buy milk", "Ship it"], "in group order")
+        XCTAssertEqual(store.pinnedTasks[0].groupID, general, "a pinned task remembers its group")
+
+        store.togglePinned(milk, in: general)
+        XCTAssertEqual(store.pinnedTasks.map(\.task.title), ["Ship it"])
+    }
+
+    func testReadsTasksSavedBeforePinning() throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let legacy = """
+        [{"id":"\(UUID().uuidString)","name":"General","isCollapsed":false,
+          "tasks":[{"id":"\(UUID().uuidString)","title":"Buy milk","isDone":false,"createdAt":0}]}]
+        """
+        try Data(legacy.utf8).write(to: url)
+
+        let store = TaskStore(fileURL: url)
+        XCTAssertEqual(store.groups[0].tasks.map(\.title), ["Buy milk"])
+        XCTAssertFalse(store.groups[0].tasks[0].isPinned)
+        XCTAssertTrue(store.pinnedTasks.isEmpty)
+    }
+
     func testPersistsAcrossLaunches() {
         let store = TaskStore(fileURL: url)
         let work = store.addGroup("Work")!
