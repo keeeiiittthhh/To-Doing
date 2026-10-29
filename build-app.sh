@@ -14,8 +14,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>To-Doing</string>
-    <key>CFBundleDisplayName</key><string>To-Doing</string>
+    <key>CFBundleName</key><string>To-do(ing)</string>
+    <key>CFBundleDisplayName</key><string>To-do(ing)</string>
     <key>CFBundleIdentifier</key><string>life.keithjoseph.todoing</string>
     <key>CFBundleExecutable</key><string>ToDoing</string>
     <key>CFBundlePackageType</key><string>APPL</string>
