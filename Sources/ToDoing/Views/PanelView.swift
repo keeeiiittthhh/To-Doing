@@ -38,7 +38,7 @@ struct PanelView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Text("To-do").font(.system(size: 15, weight: .semibold))
+            Text("To-do\(Text("(ing)").italic())").font(.system(size: 15, weight: .semibold))
             if collapsed {
                 let left = store.groups.reduce(0) { $0 + $1.remainingCount }
                 Text("\(left) left").font(.system(size: 12)).opacity(0.7)
