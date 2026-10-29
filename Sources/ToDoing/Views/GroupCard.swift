@@ -62,6 +62,7 @@ struct GroupCard: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(Color.primary.opacity(0.08), in: Capsule())
+                .foregroundStyle(.secondary)
                 .contentTransition(.numericText())
 
             if confirmingDelete {
@@ -74,7 +75,7 @@ struct GroupCard: View {
                     confirmingDelete = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { confirmingDelete = false }
                 }
-                .opacity(0.6)
+                .foregroundStyle(.secondary)
             }
         }
         .padding(.bottom, 4)
@@ -85,7 +86,7 @@ struct GroupCard: View {
             Image(systemName: "plus")
                 .font(.system(size: 11, weight: .semibold))
                 .frame(width: 16)
-                .opacity(0.45)
+                .foregroundStyle(.secondary)
             TextField("Add a task", text: $newTask)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))

@@ -50,7 +50,7 @@ struct PanelView: View {
             Text("To-do\(Text("(ing)").italic())").font(.system(size: 15, weight: .semibold))
             Text("\(store.groups.reduce(0) { $0 + $1.remainingCount }) left")
                 .font(.system(size: 12))
-                .opacity(0.65)
+                .foregroundStyle(.secondary)
                 .contentTransition(.numericText())
             Spacer()
             IconButton(systemName: "folder.badge.plus", help: "New group") {

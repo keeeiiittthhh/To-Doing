@@ -31,7 +31,7 @@ struct TaskRow: View {
                 Text(task.title)
                     .font(.system(size: 13))
                     .strikethrough(task.isDone)
-                    .opacity(task.isDone ? 0.5 : 1)
+                    .foregroundStyle(task.isDone ? .secondary : .primary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) {
@@ -44,7 +44,8 @@ struct TaskRow: View {
             IconButton(systemName: "xmark", help: "Delete task") {
                 store.deleteTask(task.id, in: groupID)
             }
-            .opacity(hovering ? 0.85 : 0)
+            .foregroundStyle(.secondary)
+            .opacity(hovering ? 1 : 0)
         }
         .padding(.vertical, 3)
         .padding(.horizontal, 4)
