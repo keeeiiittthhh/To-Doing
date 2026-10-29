@@ -54,6 +54,8 @@ struct PanelView: View {
                 collapsed.toggle()
             }
         }
+        // Drag the header (anywhere but the buttons) to move the panel to another corner.
+        .panelDragHandle()
     }
 
     private var newGroupField: some View {
