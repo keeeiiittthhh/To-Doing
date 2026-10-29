@@ -35,7 +35,7 @@ private struct VisualEffectBlur: NSViewRepresentable {
 }
 
 extension View {
-    func glassPanel(clear: Bool, tint: Double) -> some View {
-        modifier(GlassBackground(clear: clear, tint: tint))
+    func glassPanel(clear: Bool, tint: Double, cornerRadius: CGFloat = 18) -> some View {
+        modifier(GlassBackground(clear: clear, tint: tint, cornerRadius: cornerRadius))
     }
 }

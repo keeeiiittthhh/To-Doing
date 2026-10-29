@@ -16,36 +16,51 @@ enum Corner: String {
 
     var isTop: Bool { self == .topLeft || self == .topRight }
     var isLeft: Bool { self == .topLeft || self == .bottomLeft }
+
+    static var saved: Corner {
+        Corner(rawValue: UserDefaults.standard.string(forKey: SettingsKey.corner) ?? "") ?? .topRight
+    }
 }
 
-/// A borderless, see-through panel pinned to a corner of the screen,
-/// visible on every Space and above full-screen apps. Drag it by its header to move it to another corner.
+/// A borderless, see-through panel pinned to a corner of the screen, visible on every Space and above
+/// full-screen apps. Drag it by its header: it sticks for a moment, follows on a spring, and bounces into the nearest corner.
 final class FloatingPanel: NSPanel {
+    static let contentWidth: CGFloat = 300
+    /// Transparent room around the cards for their shadows and spring overshoot.
+    static let inset: CGFloat = 18
     private let margin: CGFloat = 12
 
-    init<Content: View>(rootView: Content) {
+    private var contentHeight: CGFloat = 60
+    private var pendingShrink: DispatchWorkItem?
+    private let spring = WindowSpring()
+
+    // Drag state
+    private var dragStartMouse = NSPoint.zero
+    private var dragStartOrigin = NSPoint.zero
+    private var unstuck = false
+    private var mouseSamples: [(time: TimeInterval, point: NSPoint)] = []
+
+    init<Content: View>(content: (FloatingPanel) -> Content) {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
+            contentRect: NSRect(x: 0, y: 0, width: Self.contentWidth + 2 * Self.inset, height: 100),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        hasShadow = false // the cards draw their own
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         hidesOnDeactivate = false
-        isMovableByWindowBackground = false
         isReleasedWhenClosed = false
 
-        let host = NSHostingController(rootView: rootView)
-        host.sizingOptions = [.preferredContentSize]
-        contentViewController = host
+        let host = NSHostingView(rootView: content(self))
+        host.sizingOptions = [] // the panel sizes itself from setContentHeight
+        contentView = host
+        spring.window = self
 
-        let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(pin), name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        center.addObserver(self, selector: #selector(pin), name: NSWindow.didResizeNotification, object: self)
+        NotificationCenter.default.addObserver(self, selector: #selector(pin), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         pin()
     }
 
@@ -54,65 +69,196 @@ final class FloatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     private var corner: Corner {
-        get { Corner(rawValue: UserDefaults.standard.string(forKey: SettingsKey.corner) ?? "") ?? .topRight }
+        get { Corner.saved }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: SettingsKey.corner) }
     }
 
-    /// Puts the panel back in its corner. Top corners keep the top edge fixed as the panel grows; bottom corners keep the bottom edge fixed.
-    @objc func pin() {
-        setFrameOrigin(origin(for: corner, on: screen ?? NSScreen.screens.first))
-        invalidateShadow()
+    private var windowSize: NSSize {
+        NSSize(width: Self.contentWidth + 2 * Self.inset, height: contentHeight + 2 * Self.inset)
     }
 
-    /// Called when a drag ends: picks the corner nearest to where the panel was dropped, on whichever screen it's over, and glides there.
-    func snapToNearestCorner() {
-        let center = NSPoint(x: frame.midX, y: frame.midY)
-        guard let target = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? screen ?? NSScreen.screens.first else { return }
-        let visible = target.visibleFrame
-        corner = Corner(isTop: center.y > visible.midY, isLeft: center.x < visible.midX)
-        let destination = origin(for: corner, on: target)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.22
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            animator().setFrameOrigin(destination)
+    // MARK: Sizing
+
+    /// Called by the SwiftUI content with its height. Grows right away so springy content is never clipped,
+    /// and shrinks only after the closing animation has settled.
+    func setContentHeight(_ height: CGFloat) {
+        pendingShrink?.cancel()
+        if height >= contentHeight {
+            contentHeight = height
+            pin()
+        } else {
+            let shrink = DispatchWorkItem { [weak self] in
+                self?.contentHeight = height
+                self?.pin()
+            }
+            pendingShrink = shrink
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: shrink)
+        }
+    }
+
+    /// Puts the panel in its corner. Top corners keep the top edge fixed as it grows; bottom corners the bottom edge.
+    @objc func pin() {
+        let target = origin(for: corner, on: screen ?? NSScreen.screens.first)
+        if spring.isRunning {
+            setFrame(NSRect(origin: frame.origin, size: windowSize), display: true)
+            spring.target = target
+        } else {
+            setFrame(NSRect(origin: target, size: windowSize), display: true)
         }
     }
 
     private func origin(for corner: Corner, on screen: NSScreen?) -> NSPoint {
         guard let visible = screen?.visibleFrame else { return frame.origin }
+        let size = windowSize
+        let offset = margin - Self.inset
         return NSPoint(
-            x: corner.isLeft ? visible.minX + margin : visible.maxX - frame.width - margin,
-            y: corner.isTop ? visible.maxY - frame.height - margin : visible.minY + margin
+            x: corner.isLeft ? visible.minX + offset : visible.maxX - size.width - offset,
+            y: corner.isTop ? visible.maxY - size.height - offset : visible.minY + offset
         )
+    }
+
+    // MARK: Dragging
+
+    func beginDrag(from mouse: NSPoint) {
+        dragStartMouse = mouse
+        dragStartOrigin = frame.origin
+        unstuck = false
+        mouseSamples = []
+        spring.use(.follow)
+    }
+
+    func dragMoved() {
+        let mouse = NSEvent.mouseLocation
+        let dx = mouse.x - dragStartMouse.x, dy = mouse.y - dragStartMouse.y
+        // Sticky: the panel only gives a little until you've pulled it far enough, then it breaks free.
+        if !unstuck, hypot(dx, dy) > 28 { unstuck = true }
+        let pull: CGFloat = unstuck ? 1 : 0.3
+        spring.animate(to: NSPoint(x: dragStartOrigin.x + dx * pull, y: dragStartOrigin.y + dy * pull))
+
+        let now = ProcessInfo.processInfo.systemUptime
+        mouseSamples.append((now, mouse))
+        mouseSamples.removeAll { now - $0.time > 0.1 }
+    }
+
+    /// Picks the corner the panel is heading for (so a flick throws it there) and bounces it in.
+    func endDrag() {
+        var velocity = CGVector.zero
+        if let first = mouseSamples.first, let last = mouseSamples.last, last.time - first.time > 0.01 {
+            let dt = last.time - first.time
+            velocity = CGVector(dx: (last.point.x - first.point.x) / dt, dy: (last.point.y - first.point.y) / dt)
+            let speed = hypot(velocity.dx, velocity.dy), maxSpeed: CGFloat = 2400
+            if speed > maxSpeed { velocity = CGVector(dx: velocity.dx / speed * maxSpeed, dy: velocity.dy / speed * maxSpeed) }
+        }
+        if !unstuck { velocity = .zero }
+
+        let projected = NSPoint(x: frame.midX + velocity.dx * 0.12, y: frame.midY + velocity.dy * 0.12)
+        let target = NSScreen.screens.first { $0.frame.contains(projected) }
+            ?? NSScreen.screens.first { $0.frame.contains(NSPoint(x: frame.midX, y: frame.midY)) }
+            ?? screen ?? NSScreen.screens.first
+        guard let target else { return }
+        let visible = target.visibleFrame
+        corner = Corner(isTop: projected.y > visible.midY, isLeft: projected.x < visible.midX)
+
+        spring.use(.snap)
+        spring.velocity = CGVector(dx: velocity.dx * 0.6, dy: velocity.dy * 0.6)
+        spring.animate(to: origin(for: corner, on: target))
     }
 }
 
-/// Makes a view a drag handle for the panel: dragging moves the panel, and letting go snaps it to the nearest corner.
+/// Moves a window toward a target point with a damped spring, so motion overshoots and settles.
+@MainActor
+final class WindowSpring {
+    enum Feel {
+        case follow // tight, for tracking the mouse
+        case snap   // bouncy, for landing in a corner
+    }
+
+    weak var window: NSWindow?
+    var target = NSPoint.zero
+    var velocity = CGVector.zero
+    private var stiffness: CGFloat = 260
+    private var damping: CGFloat = 16
+    private var position = NSPoint.zero
+    private var timer: Timer?
+
+    var isRunning: Bool { timer != nil }
+
+    func use(_ feel: Feel) {
+        switch feel {
+        case .follow: stiffness = 700; damping = 2 * sqrt(700) * 0.72
+        case .snap: stiffness = 240; damping = 2 * sqrt(240) * 0.48
+        }
+    }
+
+    func animate(to point: NSPoint) {
+        target = point
+        guard timer == nil, let window else { return }
+        position = window.frame.origin
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.step(1.0 / 120) }
+        }
+        RunLoop.main.add(timer, forMode: .common) // keeps running while the mouse is held down
+        self.timer = timer
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        velocity = .zero
+    }
+
+    private func step(_ dt: CGFloat) {
+        guard let window else { return stop() }
+        let substeps = 4, h = dt / CGFloat(substeps)
+        for _ in 0..<substeps {
+            velocity.dx += (stiffness * (target.x - position.x) - damping * velocity.dx) * h
+            velocity.dy += (stiffness * (target.y - position.y) - damping * velocity.dy) * h
+            position.x += velocity.dx * h
+            position.y += velocity.dy * h
+        }
+        if hypot(target.x - position.x, target.y - position.y) < 0.3, hypot(velocity.dx, velocity.dy) < 4 {
+            window.setFrameOrigin(target)
+            stop()
+        } else {
+            window.setFrameOrigin(position)
+        }
+    }
+}
+
+/// Makes a view the panel's handle: drag to move it with a sticky spring, tap to run `onTap`.
 struct PanelDragHandle: ViewModifier {
-    @State private var start: (mouse: NSPoint, origin: NSPoint)?
+    let panel: FloatingPanel
+    var onTap: () -> Void = {}
+    @State private var pressStart: NSPoint?
+    @State private var dragging = false
 
     func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
             .onHover { inside in inside ? NSCursor.openHand.push() : NSCursor.pop() }
+            // One gesture for both, so a tap and a drag never compete: moving more than a few points makes it a drag.
             .gesture(
-                DragGesture(minimumDistance: 3)
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .onChanged { _ in
-                        guard let panel = NSApp.windows.first(where: { $0 is FloatingPanel }) else { return }
-                        // Screen coordinates, since the view itself moves with the window during the drag.
                         let mouse = NSEvent.mouseLocation
-                        if start == nil { start = (mouse, panel.frame.origin) }
-                        guard let start else { return }
-                        panel.setFrameOrigin(NSPoint(x: start.origin.x + mouse.x - start.mouse.x, y: start.origin.y + mouse.y - start.mouse.y))
+                        if pressStart == nil { pressStart = mouse }
+                        if !dragging, let start = pressStart, hypot(mouse.x - start.x, mouse.y - start.y) > 3 {
+                            dragging = true
+                            panel.beginDrag(from: start)
+                        }
+                        if dragging { panel.dragMoved() }
                     }
                     .onEnded { _ in
-                        start = nil
-                        (NSApp.windows.first(where: { $0 is FloatingPanel }) as? FloatingPanel)?.snapToNearestCorner()
+                        if dragging { panel.endDrag() } else { onTap() }
+                        dragging = false
+                        pressStart = nil
                     }
             )
     }
 }
 
 extension View {
-    func panelDragHandle() -> some View { modifier(PanelDragHandle()) }
+    func panelDragHandle(_ panel: FloatingPanel, onTap: @escaping () -> Void = {}) -> some View {
+        modifier(PanelDragHandle(panel: panel, onTap: onTap))
+    }
 }
