@@ -11,8 +11,10 @@ struct TaskRow: View {
     @State private var draft = ""
     @FocusState private var fieldFocused: Bool
 
+    private let nudge = Animation.spring(response: 0.35, dampingFraction: 0.7)
+
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button { store.toggleTask(task.id, in: groupID) } label: {
                 Image(systemName: task.isDone ? "checkmark.square.fill" : "square")
                     .font(.system(size: 14))
@@ -31,7 +33,7 @@ struct TaskRow: View {
                 Text(task.title)
                     .font(.system(size: 13))
                     .strikethrough(task.isDone)
-                    .opacity(task.isDone ? 0.5 : 1)
+                    .foregroundStyle(task.isDone ? .secondary : .primary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) {
@@ -41,14 +43,32 @@ struct TaskRow: View {
                     }
             }
 
-            IconButton(systemName: "xmark", help: "Delete task") {
-                store.deleteTask(task.id, in: groupID)
+            pinButton
+
+            IconButton(systemName: "xmark", help: "Delete task", size: 9, box: CGSize(width: 16, height: 16)) {
+                withAnimation(nudge) { store.deleteTask(task.id, in: groupID) }
             }
-            .opacity(hovering ? 0.85 : 0)
+            .foregroundStyle(.secondary)
+            .opacity(hovering ? 1 : 0)
         }
         .padding(.vertical, 3)
         .padding(.horizontal, 4)
         .background(Color.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .onHover { hovering = $0 }
+    }
+
+    /// A pinned task keeps a quiet filled pin at rest, so you can see what's pinned; hovering offers the
+    /// opposite action — pin an ordinary task, unpin a pinned one.
+    private var pinButton: some View {
+        IconButton(
+            systemName: hovering ? (task.isPinned ? "pin.slash" : "pin") : "pin.fill",
+            help: task.isPinned ? "Unpin task" : "Pin task",
+            size: 10,
+            box: CGSize(width: 18, height: 16)
+        ) {
+            withAnimation(nudge) { store.togglePinned(task.id, in: groupID) }
+        }
+        .foregroundStyle(task.isPinned ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+        .opacity(hovering || task.isPinned ? 1 : 0)
     }
 }

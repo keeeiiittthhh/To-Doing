@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        panel = FloatingPanel(rootView: PanelView().environmentObject(store))
+        panel = FloatingPanel { panel in PanelView(panel: panel).environmentObject(store) }
         panel.orderFrontRegardless()
         setUpStatusItem()
         LoginItem.enableOnFirstLaunch()

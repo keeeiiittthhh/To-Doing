@@ -4,13 +4,39 @@ public struct TaskItem: Codable, Identifiable, Equatable {
     public var id: UUID
     public var title: String
     public var isDone: Bool
+    /// Pinned tasks also show on the Pinned card at the front of the stack.
+    public var isPinned: Bool
     public var createdAt: Date
 
-    public init(title: String) {
+    public init(title: String, isPinned: Bool = false) {
         self.id = UUID()
         self.title = title
         self.isDone = false
+        self.isPinned = isPinned
         self.createdAt = Date()
+    }
+
+    /// Tasks saved before pinning existed have no `isPinned`.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        isDone = try container.decode(Bool.self, forKey: .isDone)
+        isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+    }
+}
+
+/// A task together with the group it lives in, so a card can list tasks from more than one group.
+public struct TaskRef: Identifiable, Equatable {
+    public let groupID: UUID
+    public let task: TaskItem
+
+    public var id: UUID { task.id }
+
+    public init(groupID: UUID, task: TaskItem) {
+        self.groupID = groupID
+        self.task = task
     }
 }
 
@@ -53,12 +79,24 @@ public final class TaskStore: ObservableObject {
 
     // MARK: Tasks
 
+    /// Every pinned task across all groups, in group order.
+    public var pinnedTasks: [TaskRef] {
+        groups.flatMap { group in
+            group.tasks.filter(\.isPinned).map { TaskRef(groupID: group.id, task: $0) }
+        }
+    }
+
     @discardableResult
-    public func addTask(_ title: String, to groupID: UUID) -> Bool {
+    public func addTask(_ title: String, to groupID: UUID, pinned: Bool = false) -> Bool {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let g = index(of: groupID) else { return false }
-        groups[g].tasks.append(TaskItem(title: trimmed))
+        groups[g].tasks.append(TaskItem(title: trimmed, isPinned: pinned))
         return true
+    }
+
+    public func togglePinned(_ taskID: UUID, in groupID: UUID) {
+        guard let (g, t) = index(of: taskID, in: groupID) else { return }
+        groups[g].tasks[t].isPinned.toggle()
     }
 
     public func toggleTask(_ taskID: UUID, in groupID: UUID) {

@@ -1,85 +1,190 @@
 import SwiftUI
 import ToDoingCore
 
+/// A glass header bar plus a stack of glass cards: the Pinned card at the front, then one card per group.
+/// At rest the front card shows its checklist and the next two peek out behind it; hover the panel and the
+/// cards spring out into a list one after another, gathering back when you leave.
 struct PanelView: View {
+    let panel: FloatingPanel
+
     @EnvironmentObject private var store: TaskStore
     @AppStorage(SettingsKey.tint) private var tint = 0.15
     @AppStorage(SettingsKey.clearGlass) private var clearGlass = true
-    @AppStorage(SettingsKey.collapsed) private var collapsed = false
+    @AppStorage(SettingsKey.corner) private var cornerRaw = Corner.topRight.rawValue
 
+    @State private var hovering = false
+    @State private var collapseWork: DispatchWorkItem?
     @State private var addingGroup = false
     @State private var newGroupName = ""
-    @State private var listHeight: CGFloat = 0
+    /// What each card measures, keyed by its id, so the pile can place them itself.
+    @State private var cardHeights: [String: CGFloat] = [:]
     @FocusState private var groupFieldFocused: Bool
 
-    private let maxListHeight: CGFloat = 480
+    /// How far each card behind the front one peeks out.
+    private let peek: CGFloat = 9
+    /// The gap between two cards once the pile is open.
+    private let cardGap: CGFloat = 10
+    private let unveil = Animation.spring(response: 0.5, dampingFraction: 0.64)
+
+    /// In a bottom corner the header sits at the bottom and the cards unveil upward.
+    private var fromBottom: Bool { !(Corner(rawValue: cornerRaw) ?? .topRight).isTop }
+
+    /// Gathered up unless you're over the panel — or naming a new group, which would be lost otherwise.
+    private var stacked: Bool { !hovering && !addingGroup }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            header
-            if !collapsed {
+        VStack(spacing: 10) {
+            if fromBottom {
+                // Takes up any height the stack is given beyond what it needs, so the header and the front
+                // card stay put instead of being centred in the slack while the cards are on the move.
+                Spacer(minLength: 0)
+                cards
                 if addingGroup { newGroupField }
-                AddTaskField()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(store.groups) { GroupSection(group: $0) }
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
-                }
-                .scrollIndicators(.never)
-                .frame(height: min(listHeight, maxListHeight))
+                header
+            } else {
+                header
+                if addingGroup { newGroupField }
+                cards
+                Spacer(minLength: 0)
             }
         }
-        .padding(14)
-        .frame(width: 300, alignment: .topLeading)
-        .glassPanel(clear: clearGlass, tint: tint)
-        .padding(1)
+        .frame(width: FloatingPanel.contentWidth)
+        .fixedSize(horizontal: false, vertical: true)
+        .onHover { setHovering($0) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panel.setContentHeight($0) }
+        .padding(FloatingPanel.inset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: fromBottom ? .bottom : .top)
     }
 
+    /// Opens right away, but waits a moment before gathering back, so crossing the gap between two cards
+    /// — or slipping off an edge — doesn't snap it shut.
+    ///
+    /// Deliberately not inside `withAnimation`: the panel's height, and so the window's, snaps to its new
+    /// size at once while each card springs into place on its own. Animating the height instead lets the
+    /// spring's overshoot shove the header and the front card around, and the window is transparent, so
+    /// there's nothing to see in the growing.
+    private func setHovering(_ inside: Bool) {
+        collapseWork?.cancel()
+        collapseWork = nil
+        if inside { return hovering = true }
+
+        let work = DispatchWorkItem { hovering = false }
+        collapseWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    // MARK: Header
+
     private var header: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Text("To-do\(Text("(ing)").italic())").font(.system(size: 15, weight: .semibold))
-            if collapsed {
-                let left = store.groups.reduce(0) { $0 + $1.remainingCount }
-                Text("\(left) left").font(.system(size: 12)).opacity(0.7)
-            }
+            Text("\(store.groups.reduce(0) { $0 + $1.remainingCount }) left")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .contentTransition(.numericText())
             Spacer()
-            if !collapsed {
-                IconButton(systemName: "folder.badge.plus", help: "New group") {
-                    addingGroup.toggle()
-                    groupFieldFocused = addingGroup
-                }
-            }
-            IconButton(systemName: collapsed ? "chevron.down" : "minus", help: collapsed ? "Expand" : "Collapse") {
-                collapsed.toggle()
+            IconButton(systemName: "plus", help: "New group") {
+                withAnimation(unveil) { addingGroup.toggle() }
+                groupFieldFocused = addingGroup
             }
         }
+        .padding(.horizontal, 14)
+        .frame(height: 40)
+        .glassPanel(clear: clearGlass, tint: tint, cornerRadius: 20)
+        .panelDragHandle(panel)
     }
 
     private var newGroupField: some View {
         TextField("Group name", text: $newGroupName)
-            .glassField()
+            .glassField(clear: clearGlass, tint: tint)
             .focused($groupFieldFocused)
             .onSubmit {
                 if store.addGroup(newGroupName) != nil {
                     newGroupName = ""
-                    addingGroup = false
+                    withAnimation(unveil) { addingGroup = false }
                 }
             }
-            .onExitCommand { addingGroup = false; newGroupName = "" }
+            .onExitCommand { withAnimation(unveil) { addingGroup = false }; newGroupName = "" }
+            .transition(.scale(scale: 0.9, anchor: fromBottom ? .bottom : .top).combined(with: .opacity))
+    }
+
+    // MARK: Cards
+
+    /// Pinned first: it's what the panel shows at rest.
+    private var sources: [GroupCard.Source] {
+        [.pinned(store.pinnedTasks)] + store.groups.map { .group($0) }
+    }
+
+    /// The cards all sit in one pile and move only by their own offset, which is worked out here from the
+    /// heights they report. Left to a stack layout, their places are decided again mid-animation every time
+    /// the layout is proposed a height that doesn't match what it holds — and a stack centres what it can't
+    /// fit, so they gather in the middle before springing apart.
+    private var cards: some View {
+        let all = sources
+
+        return ZStack(alignment: fromBottom ? .bottom : .top) {
+            ForEach(Array(all.enumerated()), id: \.element.id) { index, source in
+                card(source, index: index)
+            }
+        }
+        .frame(height: pileHeight(of: all), alignment: fromBottom ? .bottom : .top)
+    }
+
+    private func card(_ source: GroupCard.Source, index: Int) -> some View {
+        let depth = CGFloat(min(index, 2))
+        let direction: CGFloat = fromBottom ? -1 : 1
+        let isBehind = stacked && index > 0
+        // Gathered up, a card behind the front one shows `peek` of its edge; opened out, it clears
+        // everything in front of it.
+        let slide = stacked ? depth * peek : openOffset(index)
+
+        return GroupCard(
+            source: source,
+            // Cards behind the front one match its height so only their edges peek out.
+            forcedHeight: isBehind ? cardHeights[sources.first?.id ?? ""] : nil,
+            isBehind: isBehind,
+            onHeightChange: { height in
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { cardHeights[source.id] = height }
+            }
+        )
+        .scaleEffect(stacked ? 1 - depth * 0.05 : 1, anchor: fromBottom ? .top : .bottom)
+        .offset(y: direction * slide)
+        .opacity(stacked && index > 2 ? 0 : 1)
+        .brightness(isBehind ? -0.03 * depth : 0)
+        .zIndex(Double(-index))
+        .allowsHitTesting(!isBehind)
+        // Staggered so the cards deal out one after another, and gather back front-first.
+        .animation(unveil.delay(stacked ? Double(min(index, 4)) * 0.025 : Double(index) * 0.05), value: stacked)
+    }
+
+    /// How far the card at `index` slides when the pile opens: past every card in front of it.
+    private func openOffset(_ index: Int) -> CGFloat {
+        sources.prefix(index).reduce(0) { $0 + (cardHeights[$1.id] ?? 0) + cardGap }
+    }
+
+    /// The pile's height — the front card plus the peeking edges when gathered, the lot when open — which
+    /// is also the height the window takes. Nil until every card has reported, so the first frame sizes
+    /// itself the ordinary way rather than to nothing.
+    private func pileHeight(of all: [GroupCard.Source]) -> CGFloat? {
+        let heights = all.compactMap { cardHeights[$0.id] }
+        guard heights.count == all.count, let front = heights.first else { return nil }
+        guard !stacked else { return front + peek * CGFloat(min(all.count - 1, 2)) }
+        return heights.reduce(0, +) + cardGap * CGFloat(all.count - 1)
     }
 }
 
 struct IconButton: View {
     let systemName: String
     let help: String
+    var size: CGFloat = 13
+    var box = CGSize(width: 24, height: 22)
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 24, height: 22)
+                .font(.system(size: size, weight: .medium))
+                .frame(width: box.width, height: box.height)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -89,14 +194,14 @@ struct IconButton: View {
 }
 
 extension View {
-    /// Translucent rounded text-field look that sits on the glass.
-    func glassField() -> some View {
+    /// A field that floats on its own between the header and the cards, so it carries its own glass: a tint
+    /// over bare desktop leaves nothing to read the text against, and nothing to set the text's colour.
+    func glassField(clear: Bool, tint: Double) -> some View {
         self
             .textFieldStyle(.plain)
             .font(.system(size: 13))
-            .padding(.horizontal, 9)
-            .frame(height: 28)
-            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .glassPanel(clear: clear, tint: tint, cornerRadius: 14)
     }
 }
