@@ -96,7 +96,7 @@ struct PanelView: View {
 
     private var newGroupField: some View {
         TextField("Group name", text: $newGroupName)
-            .glassField()
+            .glassField(clear: clearGlass, tint: tint)
             .focused($groupFieldFocused)
             .onSubmit {
                 if store.addGroup(newGroupName) != nil {
@@ -194,14 +194,14 @@ struct IconButton: View {
 }
 
 extension View {
-    /// Translucent rounded text-field look that sits on the glass.
-    func glassField() -> some View {
+    /// A field that floats on its own between the header and the cards, so it carries its own glass: a tint
+    /// over bare desktop leaves nothing to read the text against, and nothing to set the text's colour.
+    func glassField(clear: Bool, tint: Double) -> some View {
         self
             .textFieldStyle(.plain)
             .font(.system(size: 13))
-            .padding(.horizontal, 9)
-            .frame(height: 28)
-            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .glassPanel(clear: clear, tint: tint, cornerRadius: 14)
     }
 }
