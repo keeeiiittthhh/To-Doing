@@ -70,8 +70,13 @@ final class FloatingPanel: NSPanel {
 
     private var corner: Corner {
         get { Corner.saved }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: SettingsKey.corner) }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: SettingsKey.corner)
+            contentHost?.fromBottom = !newValue.isTop
+        }
     }
+
+    private var contentHost: PanelContentView? { contentView as? PanelContentView }
 
     private var windowSize: NSSize {
         NSSize(width: Self.contentWidth + 2 * Self.inset, height: contentHeight + 2 * Self.inset)
@@ -98,7 +103,7 @@ final class FloatingPanel: NSPanel {
 
     /// Puts the panel in its corner. Top corners keep the top edge fixed as it grows; bottom corners the bottom edge.
     @objc func pin() {
-        (contentView as? PanelContentView)?.fromBottom = !corner.isTop
+        contentHost?.fromBottom = !corner.isTop
         let target = origin(for: corner, on: screen ?? NSScreen.screens.first)
         if spring.isRunning {
             setFrame(NSRect(origin: frame.origin, size: windowSize), display: true)
@@ -172,8 +177,8 @@ final class FloatingPanel: NSPanel {
 /// The content is laid out in that frame rather than in the window's, because a hosting view centres content
 /// that doesn't fit: the window grows only once SwiftUI has measured the taller content, so for the frame or
 /// two in between, everything would be shoved up by half the overflow — and whatever is mid-animation then
-/// springs from there instead of from where it sits. Flipping the view for top corners puts the anchored edge
-/// at y = 0 either way, so the content's frame never changes when the window resizes.
+/// springs from there instead of from where it sits. Anchoring the content's own edge to the matching edge of
+/// the window instead means a resize never moves it.
 final class PanelContentView: NSView {
     /// Taller than the panel can usefully get on any screen; the window shows as much of it as it needs.
     private static let span: CGFloat = 2000
@@ -184,11 +189,8 @@ final class PanelContentView: NSView {
         didSet {
             guard fromBottom != oldValue else { return }
             needsLayout = true
-            needsDisplay = true
         }
     }
-
-    override var isFlipped: Bool { !fromBottom }
 
     init(host: NSView, fromBottom: Bool) {
         self.host = host
@@ -201,9 +203,18 @@ final class PanelContentView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not loaded from a nib") }
 
+    /// Plain, unflipped coordinates — y = 0 is the bottom edge — so that moving the panel between a top and a
+    /// bottom corner only moves the host, and never restates which way the view is flipped: AppKit settles
+    /// that with the backing layer when the view is first drawn, and answering differently later leaves the
+    /// content rendered and hit-tested upside down.
     override func layout() {
         super.layout()
-        host.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Self.span)
+        host.frame = NSRect(
+            x: 0,
+            y: fromBottom ? 0 : bounds.height - Self.span,
+            width: bounds.width,
+            height: Self.span
+        )
     }
 
     override func setFrameSize(_ newSize: NSSize) {
