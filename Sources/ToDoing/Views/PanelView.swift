@@ -14,6 +14,10 @@ struct PanelView: View {
 
     @State private var hovering = false
     @State private var collapseWork: DispatchWorkItem?
+    /// When the cursor arrived, so leaving can tell a look from a brush past.
+    @State private var enteredAt: Date?
+    /// When the last brush past ended, so a second one right after it reads as a shoo.
+    @State private var lastBrush: Date?
     @State private var addingGroup = false
     /// Shows the grip, so the bar owns up to being the handle as you reach it.
     @State private var overHeader = false
@@ -27,6 +31,10 @@ struct PanelView: View {
     /// The gap between two cards once the pile is open.
     private let cardGap: CGFloat = 10
     private let unveil = Animation.spring(response: 0.5, dampingFraction: 0.64)
+    /// Any stay shorter than this was someone on their way somewhere else, not a look at the panel.
+    private let brushDwell: TimeInterval = 0.4
+    /// Two brushes closer together than this are deliberate; further apart, the mouse was just passing.
+    private let shooWindow: TimeInterval = 1.5
 
     /// In a bottom corner the header sits at the bottom and the cards unveil upward.
     private var fromBottom: Bool { !(Corner(rawValue: cornerRaw) ?? .topRight).isTop }
@@ -59,7 +67,8 @@ struct PanelView: View {
     }
 
     /// Opens right away, but waits a moment before gathering back, so crossing the gap between two cards
-    /// — or slipping off an edge — doesn't snap it shut.
+    /// — or slipping off an edge — doesn't snap it shut. Brush straight past it twice and it takes the hint
+    /// and moves to the far corner.
     ///
     /// Deliberately not inside `withAnimation`: the panel's height, and so the window's, snaps to its new
     /// size at once while each card springs into place on its own. Animating the height instead lets the
@@ -68,7 +77,25 @@ struct PanelView: View {
     private func setHovering(_ inside: Bool) {
         collapseWork?.cancel()
         collapseWork = nil
-        if inside { return hovering = true }
+
+        if inside {
+            enteredAt = Date()
+            return hovering = true
+        }
+
+        let now = Date()
+        let brushed = enteredAt.map { now.timeIntervalSince($0) < brushDwell } ?? false
+        enteredAt = nil
+
+        // Brushed past twice in a row: you're reaching for something the panel is sitting on. Gather it up
+        // at once rather than on the usual delay, so it leaves tidy.
+        if brushed, let last = lastBrush, now.timeIntervalSince(last) < shooWindow {
+            lastBrush = nil
+            hovering = false
+            return panel.shoo()
+        }
+        // A proper look forgets the brush before it, so the two halves of a shoo have to be consecutive.
+        lastBrush = brushed ? now : nil
 
         let work = DispatchWorkItem { hovering = false }
         collapseWork = work

@@ -123,6 +123,21 @@ final class FloatingPanel: NSPanel {
         )
     }
 
+    // MARK: Getting out of the way
+
+    /// Throws the panel into the opposite corner, for when it's sitting over whatever you were reaching for.
+    ///
+    /// The opposite corner rather than the next one round, because your cursor is on the panel when you shoo
+    /// it: the far corner is the one furthest from what you're doing. It also makes the move its own undo —
+    /// shoo it again and it comes back.
+    func shoo() {
+        let destination = Corner(isTop: !corner.isTop, isLeft: !corner.isLeft)
+        corner = destination
+        spring.use(.snap)
+        spring.velocity = .zero
+        spring.animate(to: origin(for: destination, on: screen ?? NSScreen.screens.first))
+    }
+
     // MARK: Dragging
 
     func beginDrag(from mouse: NSPoint) {
