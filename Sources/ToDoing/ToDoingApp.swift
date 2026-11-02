@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel = FloatingPanel { panel in PanelView(panel: panel).environmentObject(store) }
+        applyAppearance()
         panel.orderFrontRegardless()
         setUpStatusItem()
         LoginItem.enableOnFirstLaunch()
@@ -46,6 +47,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(item(panel.isVisible ? "Hide panel" : "Show panel", #selector(togglePanel)))
         menu.addItem(.separator())
+
+        let appearances = NSMenu()
+        for option in PanelAppearance.allCases {
+            let entry = item(option.title, #selector(setAppearance(_:)))
+            entry.representedObject = option.rawValue
+            entry.state = PanelAppearance.saved == option ? .on : .off
+            appearances.addItem(entry)
+        }
+        let appearanceItem = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
+        appearanceItem.submenu = appearances
+        menu.addItem(appearanceItem)
 
         let glass = item("Clear glass", #selector(toggleClearGlass))
         glass.state = defaults.object(forKey: SettingsKey.clearGlass) as? Bool ?? true ? .on : .off
@@ -79,6 +91,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func togglePanel() {
         panel.isVisible ? panel.orderOut(nil) : panel.orderFrontRegardless()
+    }
+
+    /// Set on the window rather than the app, so the panel can be light while the menu it came from stays
+    /// in step with the rest of the Mac.
+    private func applyAppearance() {
+        panel.appearance = PanelAppearance.saved.nsAppearance
+    }
+
+    @objc private func setAppearance(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String else { return }
+        UserDefaults.standard.set(raw, forKey: SettingsKey.appearance)
+        applyAppearance()
     }
 
     @objc private func toggleClearGlass() {

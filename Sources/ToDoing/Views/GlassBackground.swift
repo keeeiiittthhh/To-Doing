@@ -3,12 +3,15 @@ import SwiftUI
 
 /// Liquid Glass on macOS 26+, falling back to a classic blur on older systems.
 ///
-/// Follows the HIG's legibility rules the way the Apps view does:
-/// - Clear glass sits on a 35% dark dimming layer and always draws light text, since the panel can float
-///   over any window or wallpaper and we can't know how bright it is.
-/// - Regular glass adapts its own luminosity, so text keeps the system's light/dark appearance.
-/// - Reduce Transparency swaps clear for regular (frosted) glass; Increase Contrast deepens the dimming
-///   and adds a visible edge.
+/// A control inside a window borrows its contrast from the window behind it. This panel has no window behind
+/// it — only whatever the desktop happens to be — so it has to bring its own:
+/// - A scrim darkens the backdrop under a dark appearance and brightens it under a light one, giving the
+///   system's text colours something to sit on. Clear glass leans on it hardest; regular glass adapts its
+///   own luminosity and needs only a little.
+/// - A hairline edge and a drop shadow say where the card stops, so it reads as something lying on the
+///   desktop rather than a patch of it.
+/// - Reduce Transparency swaps clear for regular (frosted) glass; Increase Contrast deepens the scrim and
+///   strengthens the edge.
 struct GlassBackground: ViewModifier {
     var clear: Bool
     var tint: Double
@@ -16,31 +19,42 @@ struct GlassBackground: ViewModifier {
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.colorScheme) private var scheme
 
     private var useClear: Bool { clear && !reduceTransparency }
     private var highContrast: Bool { contrast == .increased }
+    private var isDark: Bool { scheme == .dark }
+
+    /// Whichever end of the greyscale the text isn't using.
+    private var scrim: Color { isDark ? .black : .white }
+
+    /// A light panel needs more scrim than a dark one: dark text over a brightened backdrop has less room
+    /// before the wallpaper starts showing through the letters than light text over a darkened one.
+    private var scrimOpacity: Double {
+        guard useClear else { return isDark ? 0.14 : 0.22 }
+        if highContrast { return isDark ? 0.55 : 0.75 }
+        return isDark ? 0.45 : 0.62
+    }
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let dimming = useClear ? (highContrast ? 0.5 : 0.35) : 0
         let legible = content
-            // Same soft shadow the Apps view puts under its labels, so light text holds up over bright spots.
-            .shadow(color: .black.opacity(useClear ? 0.3 : 0), radius: 1.5, y: 0.5)
+            // The halo the desktop puts behind its icon labels, for text over a bright or busy patch.
+            .shadow(color: (isDark ? Color.black : Color.white).opacity(0.4), radius: 1.5, y: 0.5)
             .background(Color(nsColor: .windowBackgroundColor).opacity(tint), in: shape)
-            .background(Color.black.opacity(dimming), in: shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(highContrast ? 0.45 : 0), lineWidth: 1))
+            .background(scrim.opacity(scrimOpacity), in: shape)
 
         Group {
             if #available(macOS 26.0, *) {
                 legible.glassEffect(useClear ? .clear : .regular, in: shape)
             } else {
-                legible
-                    .background(VisualEffectBlur().clipShape(shape))
-                    .overlay(shape.strokeBorder(Color.primary.opacity(0.25), lineWidth: 0.5))
+                legible.background(VisualEffectBlur().clipShape(shape))
             }
         }
-        .environment(\.colorScheme, useClear ? .dark : systemScheme)
+        // Outside the glass, so they describe the card's boundary rather than sitting under it.
+        .overlay(shape.strokeBorder(Color.primary.opacity(highContrast ? 0.5 : 0.22), lineWidth: 1))
+        .compositingGroup()
+        .shadow(color: .black.opacity(isDark ? 0.45 : 0.22), radius: 9, y: 3)
     }
 }
 

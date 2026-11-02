@@ -42,6 +42,10 @@ struct PanelView: View {
     /// Gathered up unless you're over the panel — or naming a new group, which would be lost otherwise.
     private var stacked: Bool { !hovering && !addingGroup }
 
+    /// The bar and the new-group field stand on their own, while the front card is thickened by the cards
+    /// stacked behind it. A little more fill evens them up, so one isn't left see-through over a busy spot.
+    private var aloneTint: Double { min(1, tint + 0.15) }
+
     var body: some View {
         VStack(spacing: 10) {
             if fromBottom {
@@ -121,7 +125,7 @@ struct PanelView: View {
         .padding(.leading, 11)
         .padding(.trailing, 14)
         .frame(height: 40)
-        .glassPanel(clear: clearGlass, tint: tint, cornerRadius: 20)
+        .glassPanel(clear: clearGlass, tint: aloneTint, cornerRadius: 20)
         .panelDragHandle(panel)
         .help("Drag to move the panel to another corner")
         .onHover { overHeader = $0 }
@@ -141,7 +145,7 @@ struct PanelView: View {
 
     private var newGroupField: some View {
         TextField("Group name", text: $newGroupName)
-            .glassField(clear: clearGlass, tint: tint)
+            .glassField(clear: clearGlass, tint: aloneTint)
             .focused($groupFieldFocused)
             .onSubmit {
                 if store.addGroup(newGroupName) != nil {
