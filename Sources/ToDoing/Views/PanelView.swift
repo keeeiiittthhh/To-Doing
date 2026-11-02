@@ -15,6 +15,8 @@ struct PanelView: View {
     @State private var hovering = false
     @State private var collapseWork: DispatchWorkItem?
     @State private var addingGroup = false
+    /// Shows the grip, so the bar owns up to being the handle as you reach it.
+    @State private var overHeader = false
     @State private var newGroupName = ""
     /// What each card measures, keyed by its id, so the pile can place them itself.
     @State private var cardHeights: [String: CGFloat] = [:]
@@ -77,6 +79,7 @@ struct PanelView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
+            grip
             Text("To-do\(Text("(ing)").italic())").font(.system(size: 15, weight: .semibold))
             Text("\(store.groups.reduce(0) { $0 + $1.remainingCount }) left")
                 .font(.system(size: 12))
@@ -88,10 +91,25 @@ struct PanelView: View {
                 groupFieldFocused = addingGroup
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 11)
+        .padding(.trailing, 14)
         .frame(height: 40)
         .glassPanel(clear: clearGlass, tint: tint, cornerRadius: 20)
         .panelDragHandle(panel)
+        .help("Drag to move the panel to another corner")
+        .onHover { overHeader = $0 }
+    }
+
+    /// The bar is the panel's handle, which nothing else would say. It stays out of the way until you're
+    /// over the bar, then fades in to meet the open hand — its space is held either way, so the title
+    /// doesn't shift as it arrives.
+    private var grip: some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .opacity(overHeader ? 0.85 : 0)
+            .animation(.easeOut(duration: 0.15), value: overHeader)
+            .accessibilityHidden(true)
     }
 
     private var newGroupField: some View {
