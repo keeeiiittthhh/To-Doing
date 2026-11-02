@@ -55,7 +55,7 @@ final class FloatingPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
 
-        let host = NSHostingView(rootView: content(self))
+        let host = PanelHostingView(rootView: content(self))
         host.sizingOptions = [] // the panel sizes itself from setContentHeight
         contentView = PanelContentView(host: host, fromBottom: !corner.isTop)
         spring.window = self
@@ -184,6 +184,16 @@ final class FloatingPanel: NSPanel {
         spring.velocity = CGVector(dx: velocity.dx * 0.6, dy: velocity.dy * 0.6)
         spring.animate(to: origin(for: corner, on: target))
     }
+}
+
+/// Hosts the content and takes the first click.
+///
+/// The panel is a palette: it floats over whatever you're working in, and clicking it deliberately doesn't
+/// activate the app. AppKit still withholds the first click from a view in a window that isn't key, spending
+/// it on making the window key instead — which left the bar needing a click before it would drag, and every
+/// checkbox needing one before it would tick. Nothing here wants that click, so the view asks for it.
+private final class PanelHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// Holds the panel's SwiftUI content in a frame tall enough for anything it can grow into, hung from the
