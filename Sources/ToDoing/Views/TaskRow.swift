@@ -55,6 +55,7 @@ struct TaskRow: View {
         .padding(.horizontal, 4)
         .background(Color.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .onHover { hovering = $0 }
+        .reportsEditing(editing)
     }
 
     /// A pinned task keeps a quiet filled pin at rest, so you can see what's pinned; hovering offers the

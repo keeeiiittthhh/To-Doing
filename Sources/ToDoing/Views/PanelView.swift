@@ -22,6 +22,8 @@ struct PanelView: View {
     /// Shows the grip, so the bar owns up to being the handle as you reach it.
     @State private var overHeader = false
     @State private var newGroupName = ""
+    /// Some field in a card is being typed in.
+    @State private var editingInCard = false
     /// What each card measures, keyed by its id, so the pile can place them itself.
     @State private var cardHeights: [String: CGFloat] = [:]
     @FocusState private var groupFieldFocused: Bool
@@ -39,8 +41,9 @@ struct PanelView: View {
     /// In a bottom corner the header sits at the bottom and the cards unveil upward.
     private var fromBottom: Bool { !(Corner(rawValue: cornerRaw) ?? .topRight).isTop }
 
-    /// Gathered up unless you're over the panel — or naming a new group, which would be lost otherwise.
-    private var stacked: Bool { !hovering && !addingGroup }
+    /// Gathered up unless you're over the panel — or typing somewhere in it, which would otherwise carry on
+    /// into a card that has gone invisible behind the front one.
+    private var stacked: Bool { !hovering && !addingGroup && !editingInCard }
 
     /// The bar and the new-group field stand on their own, while the front card is thickened by the cards
     /// stacked behind it. A little more fill evens them up, so one isn't left see-through over a busy spot.
@@ -177,6 +180,7 @@ struct PanelView: View {
             }
         }
         .frame(height: pileHeight(of: all), alignment: fromBottom ? .bottom : .top)
+        .onPreferenceChange(EditingKey.self) { editingInCard = $0 }
     }
 
     private func card(_ source: GroupCard.Source, index: Int) -> some View {
@@ -220,6 +224,16 @@ struct PanelView: View {
         guard !stacked else { return front + peek * CGFloat(min(all.count - 1, 2)) }
         return heights.reduce(0, +) + cardGap * CGFloat(all.count - 1)
     }
+}
+
+/// Raised by any field in the cards while it has focus, so the pile stays open under it.
+struct EditingKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+extension View {
+    func reportsEditing(_ editing: Bool) -> some View { preference(key: EditingKey.self, value: editing) }
 }
 
 struct IconButton: View {

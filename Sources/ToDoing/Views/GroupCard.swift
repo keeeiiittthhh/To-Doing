@@ -35,6 +35,7 @@ struct GroupCard: View {
     @State private var hovering = false
     @State private var newTask = ""
     @FocusState private var nameFocused: Bool
+    @FocusState private var addFocused: Bool
 
     private let nudge = Animation.spring(response: 0.3, dampingFraction: 0.7)
 
@@ -70,6 +71,8 @@ struct GroupCard: View {
             if let group, !isBehind { closeBadge(group) }
         }
         .onHover { hovering = $0 }
+        // An empty add field doesn't count: one stray click would otherwise hold the pile open.
+        .reportsEditing(renaming || (addFocused && !newTask.isEmpty))
     }
 
     private var header: some View {
@@ -154,6 +157,7 @@ struct GroupCard: View {
             TextField(group == nil ? "Add a pinned task" : "Add a task", text: $newTask)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
+                .focused($addFocused)
                 .onSubmit {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { addTask() }
                 }

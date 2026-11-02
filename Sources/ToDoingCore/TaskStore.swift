@@ -73,8 +73,23 @@ public final class TaskStore: ObservableObject {
 
     public init(fileURL: URL = TaskStore.defaultURL) {
         self.fileURL = fileURL
-        let loaded = (try? Data(contentsOf: fileURL)).flatMap { try? JSONDecoder().decode([TaskGroup].self, from: $0) }
+        let data = try? Data(contentsOf: fileURL)
+        let loaded = data.flatMap { try? JSONDecoder().decode([TaskGroup].self, from: $0) }
+        // A file that's there but won't read would be overwritten by the first save. Set it aside instead,
+        // so a bad write or a future format change can't quietly cost every task.
+        if data != nil, loaded == nil { Self.setAside(fileURL) }
         self.groups = (loaded?.isEmpty == false) ? loaded! : [TaskGroup(name: "General")]
+    }
+
+    private nonisolated static func setAside(_ url: URL) {
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let backup = url.deletingPathExtension().appendingPathExtension("unreadable-\(stamp).json")
+        do {
+            try FileManager.default.moveItem(at: url, to: backup)
+            NSLog("ToDoing: couldn't read \(url.path); kept it as \(backup.lastPathComponent)")
+        } catch {
+            NSLog("ToDoing: couldn't read or set aside \(url.path): \(error)")
+        }
     }
 
     // MARK: Tasks

@@ -38,6 +38,7 @@ final class FloatingPanel: NSPanel {
     private var dragStartMouse = NSPoint.zero
     private var dragStartOrigin = NSPoint.zero
     private var unstuck = false
+    private var isDragging = false
     private var mouseSamples: [(time: TimeInterval, point: NSPoint)] = []
 
     init<Content: View>(content: (FloatingPanel) -> Content) {
@@ -104,6 +105,11 @@ final class FloatingPanel: NSPanel {
     /// Puts the panel in its corner. Top corners keep the top edge fixed as it grows; bottom corners the bottom edge.
     @objc func pin() {
         contentHost?.fromBottom = !corner.isTop
+        // Mid-drag the hand decides where the panel goes: aiming the spring at the corner here would pull
+        // it back there whenever the cards change height under the cursor.
+        if isDragging {
+            return setFrame(NSRect(origin: frame.origin, size: windowSize), display: true)
+        }
         let target = origin(for: corner, on: screen ?? NSScreen.screens.first)
         if spring.isRunning {
             setFrame(NSRect(origin: frame.origin, size: windowSize), display: true)
@@ -144,6 +150,7 @@ final class FloatingPanel: NSPanel {
         dragStartMouse = mouse
         dragStartOrigin = frame.origin
         unstuck = false
+        isDragging = true
         mouseSamples = []
         spring.use(.follow)
     }
@@ -163,6 +170,7 @@ final class FloatingPanel: NSPanel {
 
     /// Picks the corner the panel is heading for (so a flick throws it there) and bounces it in.
     func endDrag() {
+        isDragging = false
         var velocity = CGVector.zero
         if let first = mouseSamples.first, let last = mouseSamples.last, last.time - first.time > 0.01 {
             let dt = last.time - first.time
