@@ -32,6 +32,8 @@ struct PanelView: View {
     private let peek: CGFloat = 9
     /// The gap between two cards once the pile is open.
     private let cardGap: CGFloat = 10
+    /// The grip's glyph and the gap it opens between itself and the title.
+    private let gripSpan: CGFloat = 22
     private let unveil = Animation.spring(response: 0.5, dampingFraction: 0.64)
     /// Any stay shorter than this was someone on their way somewhere else, not a look at the panel.
     private let brushDwell: TimeInterval = 0.4
@@ -112,19 +114,22 @@ struct PanelView: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             grip
             Text("To-do\(Text("(ing)").italic())").font(.system(size: 15, weight: .semibold))
             Text("\(store.groups.reduce(0) { $0 + $1.remainingCount }) left")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .contentTransition(.numericText())
+                .padding(.leading, 8)
             Spacer()
             IconButton(systemName: "plus", help: "New group") {
                 withAnimation(unveil) { addingGroup.toggle() }
                 groupFieldFocused = addingGroup
             }
         }
+        // On the stack, so the title sliding over animates along with the grip arriving.
+        .animation(.easeOut(duration: 0.15), value: overHeader)
         .padding(.leading, 11)
         .padding(.trailing, 14)
         .frame(height: 40)
@@ -134,15 +139,17 @@ struct PanelView: View {
         .onHover { overHeader = $0 }
     }
 
-    /// The bar is the panel's handle, which nothing else would say. It stays out of the way until you're
-    /// over the bar, then fades in to meet the open hand — its space is held either way, so the title
-    /// doesn't shift as it arrives.
+    /// The bar is the panel's handle, which nothing else would say. It takes no room at rest, so the title
+    /// starts where it belongs; as the cursor arrives the grip opens a gap for itself and the title steps
+    /// aside, which is the part you actually notice — a glyph fading in on the spot is easy to miss, a line
+    /// of text moving out of its way is not.
     private var grip: some View {
         Image(systemName: "line.3.horizontal")
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.secondary)
             .opacity(overHeader ? 0.85 : 0)
-            .animation(.easeOut(duration: 0.15), value: overHeader)
+            // Anchored at the leading edge, so the glyph holds still and the title is the thing that moves.
+            .frame(width: overHeader ? gripSpan : 0, alignment: .leading)
             .accessibilityHidden(true)
     }
 
