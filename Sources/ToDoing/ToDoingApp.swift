@@ -16,14 +16,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private let store = TaskStore()
+    private let variants = VariantStore()
     private var panel: FloatingPanel!
     private var statusItem: NSStatusItem!
+    private var keyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        panel = FloatingPanel { panel in PanelView(panel: panel).environmentObject(store) }
+        panel = FloatingPanel(variants: variants) { panel in
+            PanelView(panel: panel)
+                .environmentObject(store)
+                .environmentObject(variants)
+        }
         applyAppearance()
         panel.orderFrontRegardless()
         setUpStatusItem()
+        watchForVariantKeys()
         LoginItem.enableOnFirstLaunch()
     }
 
@@ -43,10 +50,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let defaults = UserDefaults.standard
 
         menu.addItem(item(panel.isVisible ? "Hide panel" : "Show panel", #selector(togglePanel)))
         menu.addItem(.separator())
+
+        let designs = NSMenu()
+        for option in variants.all {
+            let entry = item(option.name, #selector(setVariant(_:)))
+            entry.representedObject = option.name
+            entry.state = variants.current.name == option.name ? .on : .off
+            designs.addItem(entry)
+        }
+        let designItem = NSMenuItem(title: "Design", action: nil, keyEquivalent: "")
+        designItem.submenu = designs
+        menu.addItem(designItem)
 
         let appearances = NSMenu()
         for option in PanelAppearance.allCases {
@@ -58,22 +75,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let appearanceItem = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
         appearanceItem.submenu = appearances
         menu.addItem(appearanceItem)
-
-        let glass = item("Clear glass", #selector(toggleClearGlass))
-        glass.state = defaults.object(forKey: SettingsKey.clearGlass) as? Bool ?? true ? .on : .off
-        menu.addItem(glass)
-
-        let tintMenu = NSMenu()
-        let current = defaults.object(forKey: SettingsKey.tint) as? Double ?? 0.15
-        for value in [0.0, 0.15, 0.3, 0.5, 0.7] {
-            let entry = item(value == 0 ? "None" : "\(Int(value * 100))%", #selector(setTint(_:)))
-            entry.representedObject = value
-            entry.state = abs(current - value) < 0.01 ? .on : .off
-            tintMenu.addItem(entry)
-        }
-        let tintItem = NSMenuItem(title: "Background fill", action: nil, keyEquivalent: "")
-        tintItem.submenu = tintMenu
-        menu.addItem(tintItem)
 
         menu.addItem(.separator())
         let login = item("Open at login", #selector(toggleLoginItem))
@@ -105,14 +106,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyAppearance()
     }
 
-    @objc private func toggleClearGlass() {
-        let defaults = UserDefaults.standard
-        let isClear = defaults.object(forKey: SettingsKey.clearGlass) as? Bool ?? true
-        defaults.set(!isClear, forKey: SettingsKey.clearGlass)
+    // MARK: Designs
+
+    @objc private func setVariant(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        switchTo(name)
     }
 
-    @objc private func setTint(_ sender: NSMenuItem) {
-        UserDefaults.standard.set(sender.representedObject as? Double ?? 0.15, forKey: SettingsKey.tint)
+    private func switchTo(_ name: String) {
+        variants.select(name)
+        panel.variantDidChange()
+    }
+
+    /// Option-bracket steps through the designs, for comparing two of them without going via the menu
+    /// each time. A local monitor only sees the keys while the app is key — which the panel becomes on
+    /// the first click, since it takes first mouse. A global hotkey would need Accessibility access.
+    private func watchForVariantKeys() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            // Read what's wanted off the event here: NSEvent isn't Sendable, so it can't cross onto the
+            // main actor below, and a single character can.
+            guard event.modifierFlags.contains(.option),
+                  let key = event.charactersIgnoringModifiers,
+                  key == "[" || key == "]" else { return event }
+            MainActor.assumeIsolated { self?.cycle(by: key == "]" ? 1 : -1) }
+            return nil
+        }
+    }
+
+    private func cycle(by step: Int) {
+        variants.cycle(by: step)
+        panel.variantDidChange()
     }
 
     @objc private func toggleLoginItem() {

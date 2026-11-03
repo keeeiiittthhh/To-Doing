@@ -83,6 +83,20 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertTrue(store.pinnedTasks.isEmpty)
     }
 
+    func testSetsAsideAnUnreadableFile() throws {
+        let folder = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: url)
+
+        let store = TaskStore(fileURL: url)
+        XCTAssertEqual(store.groups.map(\.name), ["General"])
+        store.saveNow()
+
+        let backups = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.contains("unreadable") }
+        XCTAssertEqual(backups.count, 1)
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent(backups[0]), encoding: .utf8), "not json")
+    }
+
     func testPersistsAcrossLaunches() {
         let store = TaskStore(fileURL: url)
         let work = store.addGroup("Work")!
