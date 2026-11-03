@@ -25,10 +25,11 @@ enum Corner: String {
 /// A borderless, see-through panel pinned to a corner of the screen, visible on every Space and above
 /// full-screen apps. Drag it by its header: it sticks for a moment, follows on a spring, and bounces into the nearest corner.
 final class FloatingPanel: NSPanel {
-    static let contentWidth: CGFloat = 300
-    /// Transparent room around the cards for their shadows and spring overshoot.
-    static let inset: CGFloat = 18
     private let margin: CGFloat = 12
+
+    /// The live design. The window's own size comes out of it, so it isn't only the views that care.
+    let variants: VariantStore
+    private var metrics: PanelVariant.Metrics { variants.current.metrics }
 
     private var contentHeight: CGFloat = 60
     private var pendingShrink: DispatchWorkItem?
@@ -41,9 +42,11 @@ final class FloatingPanel: NSPanel {
     private var isDragging = false
     private var mouseSamples: [(time: TimeInterval, point: NSPoint)] = []
 
-    init<Content: View>(content: (FloatingPanel) -> Content) {
+    init<Content: View>(variants: VariantStore, content: (FloatingPanel) -> Content) {
+        self.variants = variants
+        let metrics = variants.current.metrics
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: Self.contentWidth + 2 * Self.inset, height: 100),
+            contentRect: NSRect(x: 0, y: 0, width: metrics.contentWidth + 2 * metrics.inset, height: 100),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -60,6 +63,7 @@ final class FloatingPanel: NSPanel {
         host.sizingOptions = [] // the panel sizes itself from setContentHeight
         contentView = PanelContentView(host: host, fromBottom: !corner.isTop)
         spring.window = self
+        spring.motion = variants.current.motion
 
         NotificationCenter.default.addObserver(self, selector: #selector(pin), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         pin()
@@ -80,7 +84,7 @@ final class FloatingPanel: NSPanel {
     private var contentHost: PanelContentView? { contentView as? PanelContentView }
 
     private var windowSize: NSSize {
-        NSSize(width: Self.contentWidth + 2 * Self.inset, height: contentHeight + 2 * Self.inset)
+        NSSize(width: metrics.contentWidth + 2 * metrics.inset, height: contentHeight + 2 * metrics.inset)
     }
 
     // MARK: Sizing
@@ -122,11 +126,18 @@ final class FloatingPanel: NSPanel {
     private func origin(for corner: Corner, on screen: NSScreen?) -> NSPoint {
         guard let visible = screen?.visibleFrame else { return frame.origin }
         let size = windowSize
-        let offset = margin - Self.inset
+        let offset = margin - metrics.inset
         return NSPoint(
             x: corner.isLeft ? visible.minX + offset : visible.maxX - size.width - offset,
             y: corner.isTop ? visible.maxY - size.height - offset : visible.minY + offset
         )
+    }
+
+    /// A different design is live. The window is sized from the variant and the spring is tuned by it,
+    /// so neither follows from the views re-rendering — both have to be told.
+    func variantDidChange() {
+        spring.motion = variants.current.motion
+        pin()
     }
 
     // MARK: Getting out of the way
@@ -265,6 +276,7 @@ final class WindowSpring {
     }
 
     weak var window: NSWindow?
+    var motion = PanelVariant.standard.motion
     var target = NSPoint.zero
     var velocity = CGVector.zero
     private var stiffness: CGFloat = 260
@@ -276,8 +288,8 @@ final class WindowSpring {
 
     func use(_ feel: Feel) {
         switch feel {
-        case .follow: stiffness = 700; damping = 2 * sqrt(700) * 0.72
-        case .snap: stiffness = 240; damping = 2 * sqrt(240) * 0.48
+        case .follow: stiffness = motion.followStiffness; damping = motion.followDamping
+        case .snap: stiffness = motion.snapStiffness; damping = motion.snapDamping
         }
     }
 

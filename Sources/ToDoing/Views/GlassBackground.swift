@@ -1,6 +1,21 @@
 import AppKit
 import SwiftUI
 
+/// What a piece of glass is for. The variant decides how big its corners are and how much fill it
+/// carries, so a call site says what it's making rather than restating the numbers.
+enum GlassRole {
+    /// One of the stacked cards.
+    case card
+    /// The header bar.
+    case bar
+    /// The new-group field.
+    case field
+
+    /// The bar and the field stand on their own, while the front card is thickened by the cards stacked
+    /// behind it, so those two take a little more fill to even up.
+    var standsAlone: Bool { self != .card }
+}
+
 /// Liquid Glass on macOS 26+, falling back to a classic blur on older systems.
 ///
 /// A control inside a window borrows its contrast from the window behind it. This panel has no window behind
@@ -12,35 +27,53 @@ import SwiftUI
 ///   desktop rather than a patch of it.
 /// - Reduce Transparency swaps clear for regular (frosted) glass; Increase Contrast deepens the scrim and
 ///   strengthens the edge.
+///
+/// Every number here comes from the live `PanelVariant`.
 struct GlassBackground: ViewModifier {
-    var clear: Bool
-    var tint: Double
-    var cornerRadius: CGFloat = 18
+    var role: GlassRole
 
+    @Environment(\.variant) private var variant
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
-    private var useClear: Bool { clear && !reduceTransparency }
+    private var glass: PanelVariant.Glass { variant.glass }
+    private var useClear: Bool { glass.clear && !reduceTransparency }
     private var highContrast: Bool { contrast == .increased }
     private var isDark: Bool { scheme == .dark }
 
     /// Whichever end of the greyscale the text isn't using.
     private var scrim: Color { isDark ? .black : .white }
 
+    private var cornerRadius: CGFloat {
+        switch role {
+        case .card: variant.metrics.cardRadius
+        case .bar: variant.metrics.barRadius
+        case .field: variant.metrics.fieldRadius
+        }
+    }
+
+    private var tint: Double {
+        role.standsAlone ? min(1, glass.tint + glass.aloneTintBoost) : glass.tint
+    }
+
     /// A light panel needs more scrim than a dark one: dark text over a brightened backdrop has less room
     /// before the wallpaper starts showing through the letters than light text over a darkened one.
     private var scrimOpacity: Double {
-        guard useClear else { return isDark ? 0.14 : 0.22 }
-        if highContrast { return isDark ? 0.55 : 0.75 }
-        return isDark ? 0.45 : 0.62
+        guard useClear else { return isDark ? glass.scrimRegularDark : glass.scrimRegularLight }
+        if highContrast { return isDark ? glass.scrimContrastDark : glass.scrimContrastLight }
+        return isDark ? glass.scrimClearDark : glass.scrimClearLight
     }
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let legible = content
             // The halo the desktop puts behind its icon labels, for text over a bright or busy patch.
-            .shadow(color: (isDark ? Color.black : Color.white).opacity(0.4), radius: 1.5, y: 0.5)
+            .shadow(
+                color: (isDark ? Color.black : Color.white).opacity(glass.haloOpacity),
+                radius: glass.haloRadius,
+                y: glass.haloY
+            )
             .background(Color(nsColor: .windowBackgroundColor).opacity(tint), in: shape)
             .background(scrim.opacity(scrimOpacity), in: shape)
 
@@ -52,9 +85,33 @@ struct GlassBackground: ViewModifier {
             }
         }
         // Outside the glass, so they describe the card's boundary rather than sitting under it.
-        .overlay(shape.strokeBorder(Color.primary.opacity(highContrast ? 0.5 : 0.22), lineWidth: 1))
+        .overlay(
+            shape.strokeBorder(
+                Color.primary.opacity(highContrast ? glass.edgeContrastOpacity : glass.edgeOpacity),
+                lineWidth: glass.edgeWidth
+            )
+        )
         .compositingGroup()
-        .shadow(color: .black.opacity(isDark ? 0.45 : 0.22), radius: 9, y: 3)
+        .shadow(
+            color: .black.opacity(isDark ? glass.shadowDark : glass.shadowLight),
+            radius: glass.shadowRadius,
+            y: glass.shadowY
+        )
+    }
+}
+
+/// A field that floats on its own between the header and the cards, so it carries its own glass: a tint
+/// over bare desktop leaves nothing to read the text against, and nothing to set the text's colour.
+struct GlassField: ViewModifier {
+    @Environment(\.variant) private var variant
+
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .padding(.horizontal, variant.metrics.fieldPaddingHorizontal)
+            .frame(height: variant.metrics.fieldHeight)
+            .modifier(GlassBackground(role: .field))
     }
 }
 
@@ -71,7 +128,6 @@ private struct VisualEffectBlur: NSViewRepresentable {
 }
 
 extension View {
-    func glassPanel(clear: Bool, tint: Double, cornerRadius: CGFloat = 18) -> some View {
-        modifier(GlassBackground(clear: clear, tint: tint, cornerRadius: cornerRadius))
-    }
+    func glassPanel(_ role: GlassRole) -> some View { modifier(GlassBackground(role: role)) }
+    func glassField() -> some View { modifier(GlassField()) }
 }

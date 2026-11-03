@@ -19,8 +19,7 @@ struct GroupCard: View {
     }
 
     @EnvironmentObject private var store: TaskStore
-    @AppStorage(SettingsKey.tint) private var tint = 0.15
-    @AppStorage(SettingsKey.clearGlass) private var clearGlass = true
+    @Environment(\.variant) private var design
 
     let source: Source
     /// Set for cards tucked behind the front card, so they're exactly as tall as it.
@@ -37,7 +36,7 @@ struct GroupCard: View {
     @FocusState private var nameFocused: Bool
     @FocusState private var addFocused: Bool
 
-    private let nudge = Animation.spring(response: 0.3, dampingFraction: 0.7)
+    private var nudge: Animation { design.motion.cardNudge }
 
     /// The group this card is, or nil for the Pinned card.
     private var group: TaskGroup? {
@@ -60,12 +59,12 @@ struct GroupCard: View {
             addField
         }
         .opacity(isBehind ? 0 : 1)
-        .padding(12)
-        .frame(width: FloatingPanel.contentWidth, alignment: .topLeading)
+        .padding(design.metrics.cardPadding)
+        .frame(width: design.metrics.contentWidth, alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange?($0) }
         .frame(height: forcedHeight, alignment: .top)
         .clipped()
-        .glassPanel(clear: clearGlass, tint: tint, cornerRadius: 18)
+        .glassPanel(.card)
         // Drawn outside the glass so the card's own clipping doesn't cut it off.
         .overlay(alignment: .topTrailing) {
             if let group, !isBehind { closeBadge(group) }
@@ -115,18 +114,18 @@ struct GroupCard: View {
     private func closeBadge(_ group: TaskGroup) -> some View {
         Button {
             if confirmingDelete {
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { store.deleteGroup(group.id) }
+                withAnimation(design.motion.deleteGroup) { store.deleteGroup(group.id) }
             } else {
                 confirmingDelete = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { confirmingDelete = false }
+                DispatchQueue.main.asyncAfter(deadline: .now() + design.motion.deleteConfirmTimeout) { confirmingDelete = false }
             }
         } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 8, weight: .bold))
                 .foregroundStyle(confirmingDelete ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
                 .frame(width: 17, height: 17)
-                .background(confirmingDelete ? Color.red : Color.primary.opacity(0.14), in: Circle())
-                .overlay(Circle().strokeBorder(Color.primary.opacity(confirmingDelete ? 0 : 0.18), lineWidth: 0.5))
+                .background(confirmingDelete ? Color.red : Color.primary.opacity(design.glass.badgeFillOpacity), in: Circle())
+                .overlay(Circle().strokeBorder(Color.primary.opacity(confirmingDelete ? 0 : design.glass.badgeEdgeOpacity), lineWidth: 0.5))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

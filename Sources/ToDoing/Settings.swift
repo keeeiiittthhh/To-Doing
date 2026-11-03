@@ -2,9 +2,12 @@ import AppKit
 
 /// UserDefaults keys shared by the panel (via @AppStorage) and the menu-bar menu.
 enum SettingsKey {
+    // Both of these now live on PanelVariant. They are read once at launch, to carry a choice made
+    // before variants existed into a variant of your own; nothing writes them any more.
     static let tint = "tintOpacity"          // 0...1, fill in the system background color, laid over the glass
     static let clearGlass = "clearGlass"     // true = clear Liquid Glass, false = regular (frostier)
     static let corner = "panelCorner"           // Corner raw value; defaults to top right
+    static let variant = "panelVariant"         // PanelVariant name; defaults to Standard
     static let appearance = "panelAppearance"   // PanelAppearance raw value; defaults to following the system
     static let registeredLoginItem = "didRegisterLoginItem"
 }

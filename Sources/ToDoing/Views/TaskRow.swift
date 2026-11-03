@@ -3,6 +3,7 @@ import ToDoingCore
 
 struct TaskRow: View {
     @EnvironmentObject private var store: TaskStore
+    @Environment(\.variant) private var design
     let task: TaskItem
     let groupID: UUID
 
@@ -11,7 +12,7 @@ struct TaskRow: View {
     @State private var draft = ""
     @FocusState private var fieldFocused: Bool
 
-    private let nudge = Animation.spring(response: 0.35, dampingFraction: 0.7)
+    private var nudge: Animation { design.motion.rowNudge }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -51,9 +52,12 @@ struct TaskRow: View {
             .foregroundStyle(.secondary)
             .opacity(hovering ? 1 : 0)
         }
-        .padding(.vertical, 3)
-        .padding(.horizontal, 4)
-        .background(Color.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .padding(.vertical, design.metrics.rowPaddingVertical)
+        .padding(.horizontal, design.metrics.rowPaddingHorizontal)
+        .background(
+            Color.primary.opacity(hovering ? design.glass.rowHoverOpacity : 0),
+            in: RoundedRectangle(cornerRadius: design.metrics.rowRadius, style: .continuous)
+        )
         .onHover { hovering = $0 }
         .reportsEditing(editing)
     }
